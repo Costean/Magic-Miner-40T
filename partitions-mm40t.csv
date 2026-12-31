@@ -1,0 +1,13 @@
+# Costean OS for Magic Miner 40T (HQ01, ESP32-P4).
+# IDENTICAL to the stock partition table read from the backup (table at 0xB000). This file only exists so the build
+# checks sizes against the real layout; a normal update never rewrites the bootloader or the partition table.
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0xC000,    0x10000
+phy_init,  data, phy,      0x1C000,   0x1000
+factory,   app,  factory,  0x20000,   0x400000
+webui,     data, spiffs,   0x420000,  0x200000
+images,    data, 0x83,     0x620000,  0x100000
+ota_0,     app,  ota_0,    0x720000,  0x400000
+ota_1,     app,  ota_1,    0xB20000,  0x400000
+otadata,   data, ota,      0xF20000,  0x2000
+coredump,  data, coredump, 0xF22000,  0x10000

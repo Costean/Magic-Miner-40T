@@ -1,0 +1,20 @@
+## IDF Component Manager Manifest File
+dependencies:
+  espressif/cjson: "^1.7.19"
+  lvgl/lvgl: "9.5.0"
+  espressif/esp_lvgl_port: "2.8.0"
+  esp_lcd_sh1107: "1.1.0"  
+  espressif/mdns: "^1.8.0"
+  # Magic Miner 40T (ESP32-P4): Wi-Fi via the ESP32-C5 co-processor. Host 2.12.x matches the stock app
+  # (it reports host 2.12.0 to the C5), so the C5's stock slave firmware keeps working unchanged.
+  espressif/esp_hosted:
+    version: "~2.12.13"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_wifi_remote:
+    version: "~1.6.3"
+    rules:
+      - if: "target == esp32p4"
+  ## Required IDF version
+  idf:
+    version: ">=6.0.2"

@@ -1,0 +1,53 @@
+# Costean OS - Magic Miner 40T (board HQ01) overrides, applied after sdkconfig.defaults.
+# Build: idf.py -B build-mm40t -D SDKCONFIG=sdkconfig.mm40t -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.mm40t" build
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_COSTEAN_BOARD_MM40T=y
+
+# Chip: the unit is ESP32-P4 rev v3.2; stock app header says min rev v3.1, max v3.99. Same here.
+CONFIG_ESP32P4_REV_MIN_301=y
+
+# Flash and partitions exactly like stock (table at 0xB000, 16 MB, DIO 80 MHz)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-mm40t.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions-mm40t.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0xB000
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+# No Bluetooth on the P4 (the C5 has radio, but we leave its firmware and features alone)
+# CONFIG_BT_ENABLED is not set
+
+# PSRAM is in the P4 package
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# Wi-Fi through the ESP32-C5 co-processor with its STOCK esp_hosted slave firmware (host 2.12.x like stock app)
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_CP_TARGET_ESP32C5=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C5=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
+# 40t.12: CLK/CMD as the stock app has them (stock_ota0 esp_hosted default SDIO config @0x40183c50 and the fallback
+# stores in hosted_sdio_init @0x400255b2: CLK=GPIO19, CMD=GPIO18). 40t.2..40t.11 ended up with them swapped: the
+# ESP_HOSTED_SDIO_PIN_* symbols have no prompt (derived from the PRIV_*_SLOT_1 ones), so the lines set here were
+# ignored and Kconfig's ESP32-P4 dev board defaults (CLK 18, CMD 19) were used. sdmmc_card_init failed on every try.
+# The PRIV_*_SLOT_1 symbols are the ones that can be set.
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=18
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=19
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=14
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=15
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=16
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=17
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
+
+# HQ01 pins (read from the stock app, see FLASHING.md / STATUS.md)
+CONFIG_GPIO_ASIC_RESET=22
+CONFIG_GPIO_ASIC_ENABLE=10
+CONFIG_GPIO_PLUG_SENSE=12
+CONFIG_GPIO_BUTTON_BOOT=35
+CONFIG_LV_USE_QRCODE=y
