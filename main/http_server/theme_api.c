@@ -1,4 +1,5 @@
 #include "theme_api.h"
+#include "uri_register.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "nvs_config.h"
@@ -98,8 +99,8 @@ esp_err_t register_theme_api_endpoints(httpd_handle_t server, void* ctx)
         .user_ctx = ctx
     };
 
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &theme_get));
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &theme_post));
+    ESP_ERROR_CHECK(costean_register_uri(server, &theme_get, TAG));
+    ESP_ERROR_CHECK(costean_register_uri(server, &theme_post, TAG));
 
     return ESP_OK;
 }

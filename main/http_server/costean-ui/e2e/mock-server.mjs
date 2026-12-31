@@ -63,7 +63,7 @@ import { fileURLToPath } from 'node:url';
 import { detectUpdate } from '../src/lib/ota.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8099, ROOT = path.resolve(process.env.DIST || path.join(__dirname, '../dist/axe-os'));
-let FW = process.env.FW_VERSION || (process.env.MM40T === '1' ? '1.0.0-40t.6' : '1.2.0-costean.8');
+let FW = process.env.FW_VERSION || (process.env.MM40T === '1' ? '1.0.0-40t.7' : '1.2.0-costean.8');
 // OTA_NOAPPLY=1 simulates an update that uploads but does not take (the costean.4 report), to preview the failure message
 const OTA_NOAPPLY = process.env.OTA_NOAPPLY === '1'; let downUntil = 0, slot = 'ota_0';
 const SC = process.env.SCENARIO || 'normal', BLOCK = SC === 'block', FAILOVER = SC === 'failover', THROTTLE = SC === 'throttle', SETUP = SC === 'setup' || SC === 'setupfail' || SC === 'joining' || SC === 'crashed';
@@ -193,7 +193,40 @@ function mm40t() {
     shutdown: standbyBoard() === 'standby' || standbyBoard() === 'manual_off' ? { ...sdJson(), phase: 'safe', safeToUnplug: true, railMv: 120, coolSeconds: 38 } : sdJson(),
     psu: standbyBoard() ? { outputMv: 0, currentA: 0, powerW: 0, powerEstimated: false, acInputV: 231.4 } : { outputMv: PERF.coreVoltage - 20, currentA: 43.6, powerW: 480, powerEstimated: false, acInputV: 231.4 }, lcd: { running: true, orientation: LCD_ORIENT, ...mockScreen() },
     i2cProbe: { bus0Emc2103: true, bus0Tmp1075: true, bus1Emc2103: false, bus1Tmp1075: false, bus1Psu: true },
+    dieTemp: mockDieTemp(),
     standby: standbyMock(), failoverRebootMin: FO_REBOOT_MIN, failover: { rebootMin: FO_REBOOT_MIN, state: 'idle', onFallbackSeconds: 0, nextProbeSeconds: 0, probeFailedCount: 0, lastProbeOk: false } } };
+let DIE_TEMP_EN = true;
+let DIE_CAP = { state: 'done', label: 'warm', completedChips: 30, totalChips: 30 };
+function mockDieTemp() {
+  const sampleTemps = [
+    58.4, 59.1, 60.2, 61.0, 62.3, 61.8, 60.5, 59.9, 61.4, 62.1,
+    60.8, 62.7, 64.1, 67.4, 65.2, 63.8, 62.5, 61.9, 60.7, 61.3,
+    59.6, 60.4, 61.7, 63.2, 64.5, 63.9, 62.0, 60.9, 59.8, 58.9,
+  ];
+  const chips = sampleTemps.map((t, idx) => {
+    const addr = idx * 8;
+    const code = Math.round((t + 769.25) / 0.0309);
+    const dv0 = code;
+    const dv1 = 0x8000 - code;
+    const rawA = ((0x80000000 | (dv0 & 0x7FFF)) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    const rawB = ((0x80000000 | ((dv1 & 0x7FFF) << 16)) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    return {
+      chip: idx, address: addr, addressHex: '0x' + addr.toString(16).toUpperCase().padStart(2, '0'),
+      rawA: '0x' + rawA, rawB: '0x' + rawB, dv0, dv1, code,
+      tempC: DIE_TEMP_EN ? t : null, status: DIE_TEMP_EN ? 'ok' : 'disabled',
+      readyA: 20, readyB: 20, usedCount: 20, ageS: DIE_TEMP_EN ? ((idx * 3) % 75) + 2 : null, reads: 6, fails: 0,
+    };
+  });
+  return {
+    enabled: DIE_TEMP_EN, experimental: true, displayOnly: true, safetyUse: false,
+    method: 'bm1370-adc-0xbd',
+    formula: 'code = dv0_mean + 16384 - ((dv0_mean + dv1_mean) >> 1); C = code * 0.0309 - 769.25',
+    conversions: 21, totalChips: 30, validCount: DIE_TEMP_EN ? 30 : 0, cycleCount: 6, activeChip: 11,
+    hottestC: DIE_TEMP_EN ? 67.4 : null, hottestChip: DIE_TEMP_EN ? 13 : null,
+    coolestC: DIE_TEMP_EN ? 58.4 : null, coolestChip: DIE_TEMP_EN ? 0 : null,
+    avgC: DIE_TEMP_EN ? 61.8 : null, capture: DIE_CAP, chips,
+  };
+}
 // 40t.3: the standby state as the firmware reports it on the PSU / safety side
 function standbyBoard() {
   const m = standbyMock();
@@ -256,6 +289,8 @@ function mockScreen() {
 function mmPatch(o) {   // same rules as mm40t_perf_apply in the firmware; all-or-nothing
   if (o.lcdWake === true) MOCK_WAKE.t = Date.now();
   if ('failoverRebootMin' in o) { const m = o.failoverRebootMin; if (!Number.isInteger(m) || (m !== 0 && (m < 5 || m > 1440))) return 'failoverRebootMin must be 0 (off) or 5..1440 minutes'; FO_REBOOT_MIN = m; }
+  if ('dieTempSafetyUse' in o && o.dieTempSafetyUse) return 'Per-chip die temperature is display-only in 40t.7 and cannot drive thermal safety';
+  if ('dieTempEnabled' in o) { if (typeof o.dieTempEnabled !== 'boolean') return 'dieTempEnabled must be a boolean'; DIE_TEMP_EN = o.dieTempEnabled; }
   if ('lcdOrientation' in o) { const n = o.lcdOrientation; if (!Number.isInteger(n) || n < 0 || n > 3) return 'lcdOrientation must be 0, 1, 2 or 3'; LCD_ORIENT = n; }
   if ('customProfile' in o) {
     const cp = o.customProfile;
@@ -283,7 +318,7 @@ function mmInfo(o) {
   const r = { ...o, boardVersion: 'HQ01', deviceModel: 'Magic Miner 40T', asicCount: 30, smallCoreCount: 2040, frequency: PERF.frequency, coreVoltage: PERF.coreVoltage, coreVoltageActual: PERF.coreVoltage - 20,
     hashRate: g, hashRate_1m: g, hashRate_10m: g, hashRate_1h: g, expectedHashrate: PERF.frequency * 2040 * 30 / 1000, power: +(PERF.frequency * 0.96 + rnd(-3, 3)).toFixed(1), powerEstimated: false, acInputVoltage: 231.4, voltage: 11.02,
     temp: +(58 + rnd(-0.4, 0.4)).toFixed(1), temp2: +(61 + rnd(-0.4, 0.4)).toFixed(1), vrTemp: 47.5, fanspeed: 48.3729, fanrpm: 3900, hostname: PERF.hostname, autofanspeed: PERF.autofanspeed ? 1 : 0, manualFanSpeed: PERF.manualFanSpeed, temptarget: PERF.temptarget,
-    overheat_mode: process.env.TRIP || process.env.SDPHASE === 'failed' ? 1 : 0, macAddr: 'DE:MO:00:00:40:01', netInterface: 'ethernet', wifiStatus: 'Ethernet connected', ipv4: '192.0.2.40', temp2: -1,
+    overheat_mode: process.env.TRIP || process.env.SDPHASE === 'failed' ? 1 : 0, macAddr: 'DE:MO:00:00:40:01', netInterface: 'ethernet', wifiStatus: 'Ethernet connected', ipv4: process.env.DEMO_IP || '192.0.2.40', temp2: 46.8,
     hashrateMonitor: { asics: Array.from({ length: 30 }, (_, i) => { const t = g / 30 * (1 + Math.sin(i * 1.3) * 0.04); return { total: t, errorCount: i === 17 ? 3 : i % 7 === 0 ? 1 : 0, domains: [t / 4, t / 4, t / 4, t / 4] }; }) } };  // 40t.3: hashboard off in standby / manual shutdown: no hashrate, rail 0, fans at 25 %
   if (MM40T && standbyBoard()) return { ...r, hashRate: 0, hashRate_1m: 0, hashRate_10m: 0, hashRate_1h: 0, coreVoltageActual: 0, power: 0, fanspeed: 25, fanrpm: 1500, vrTemp: 36.5,
     hashrateMonitor: { asics: Array.from({ length: 30 }, () => ({ total: 0, errorCount: 0, domains: [0, 0, 0, 0] })) } };
@@ -414,6 +449,43 @@ const json = (res, o, code = 200) => { res.writeHead(code, { 'Content-Type': 'ap
 const body = req => new Promise(r => { let b = []; req.on('data', c => b.push(c)); req.on('end', () => r(Buffer.concat(b).toString())); });
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain', '.png': 'image/png' };
 const merge = (dst, src) => { for (const [k, v] of Object.entries(src)) { if (v && typeof v === 'object' && !Array.isArray(v) && dst[k] && typeof dst[k] === 'object') merge(dst[k], v); else dst[k] = v; } };
+
+const MOCK_CHIP_ERRS = [
+  0.4, 0.2, 1.3, 1.8, 0.9, 1.4, 2.6, 11.4, 1.1, 0.8,
+  18.2, 1.6, 13.5, 2.4, 0.9, 1.2, 1.5, 16.4, 1.9, 8.7,
+  1.1, 0.3, 2.1, 9.8, 0.7, 0.2, 0.1, 0.3, 0.2, 0.1
+];
+const MOCK_CHIP_OFFS = new Array(30).fill(0);
+MOCK_CHIP_OFFS[10] = -2; // -12.5 MHz
+MOCK_CHIP_OFFS[17] = -2; // -12.5 MHz
+MOCK_CHIP_OFFS[12] = -1; // -6.25 MHz
+let MOCK_SUGGEST = {
+  state: 'trial', activeChip: 7, trialRemainingS: 38, trialDurationS: 60,
+  chipsTried: 3, chipsKept: 2, chipsReverted: 1, maxChips: 10, maxDurationS: 900, elapsedS: 202,
+  lastChip: 12, lastBeforePct: 14.8, lastAfterPct: 11.2, lastResult: 'kept', doneReason: ''
+};
+function mockChips() {
+  const g = PERF.frequency || 500;
+  const minF = Math.max(200, g - 150), maxF = Math.min(g + 25, Math.max(525, g));
+  const chips = MOCK_CHIP_ERRS.map((e10, idx) => {
+    const offSteps = MOCK_CHIP_OFFS[idx];
+    const offMhz = offSteps * 6.25;
+    const f = Math.max(minF, Math.min(maxF, g + offMhz));
+    const e1 = +(Math.max(0.1, e10 + (offSteps < 0 ? -1.4 : 0) + (idx % 3 - 1) * 0.2)).toFixed(2);
+    const hr = +(f * 2.04 * (1 - e1 / 250)).toFixed(1);
+    return { chip: idx, freqMhz: f, targetMhz: f, offsetMhz: offMhz, offsetSteps: offSteps, err1mPct: e1, err10mPct: e10, hashrateGhs: hr, hashSharePct: +(100 / 30 * (f / g)).toFixed(2), nonces: 40 + (idx % 7) * 5, nonceSharePct: +(100 / 30).toFixed(2), weak: e10 >= 2 || e1 >= 2, pending: false };
+  });
+  return {
+    ready: true, chipCount: 30, globalFreqMhz: g, stepMhz: 6.25, minFreqMhz: minF, maxFreqMhz: maxF,
+    sharedVoltageMv: PERF.coreVoltage || 11000, sharedVoltage: true,
+    hasOffsets: MOCK_CHIP_OFFS.some(x => x !== 0),
+    chainErr1mPct: 8.6, chainErr10mPct: 9.8, sampleSeconds: 640,
+    fallback: { disabled: false, armed: false, abnormalBoots: 0, threshold: 3, lastResetReason: 'Power on' },
+    suggest: MOCK_SUGGEST,
+    chips,
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = u.pathname, m = req.method;
   if (m === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Allow-Headers': '*' }); return res.end(); }
@@ -483,6 +555,24 @@ const server = http.createServer(async (req, res) => {
         { ssid: 'DEMO-Home', rssi: -48, authmode: 3 }, { ssid: 'DEMO-Home', rssi: -63, authmode: 3 }, { ssid: 'DEMO-Home-5G', rssi: -58, authmode: 7 },
         { ssid: 'DEMO-Guest', rssi: -66, authmode: 0 }, { ssid: '', rssi: -60, authmode: 3 }, { ssid: 'DEMO-Neighbour', rssi: -77, authmode: 3 },
         { ssid: 'DEMO-Printer-Direct', rssi: -82, authmode: 4 }, { ssid: 'DEMO-Far-Away', rssi: -89, authmode: 6 }] : [{ ssid: 'DEMO-WIFI', rssi: -52, authmode: 3 }] }); }
+    if (p === '/api/costean/mm40t/die-temp/capture' && req.method === 'POST') {
+      const b = await body(req).catch(() => ({}));
+      DIE_CAP = { state: 'done', label: b.label || 'test', completedChips: 30, totalChips: 30 };
+      return json(res, DIE_CAP);
+    }
+    if (p === '/api/costean/mm40t/die-temp/capture') return json(res, { ...DIE_CAP, method: 'bm1370-adc-0xbd', chips: mockDieTemp().chips });
+    if (p === '/api/costean/mm40t/chips' && m === 'POST') {
+      const o = JSON.parse(await body(req) || '{}');
+      if (o.action === 'step' && o.chip >= 0 && o.chip < 30) MOCK_CHIP_OFFS[o.chip] = Math.max(-24, Math.min(4, MOCK_CHIP_OFFS[o.chip] + (o.dir > 0 ? 1 : -1)));
+      if (o.action === 'set' && o.chip >= 0 && o.chip < 30) MOCK_CHIP_OFFS[o.chip] = Math.max(-24, Math.min(4, Math.round((o.mhz - (PERF.frequency || 500)) / 6.25)));
+      if (o.action === 'reset' && o.chip >= 0 && o.chip < 30) MOCK_CHIP_OFFS[o.chip] = 0;
+      if (o.action === 'reset_all') MOCK_CHIP_OFFS.fill(0);
+      if (o.action === 'suggest_run') MOCK_SUGGEST = { ...MOCK_SUGGEST, state: 'trial', activeChip: 7, trialRemainingS: 60 };
+      if (o.action === 'suggest_stop') MOCK_SUGGEST = { ...MOCK_SUGGEST, state: 'stopped', activeChip: -1, trialRemainingS: 0 };
+      return json(res, mockChips());
+    }
+    if (p === '/api/costean/mm40t/chips') return json(res, mockChips());
+    if (p === '/api/costean/mm40t/die-temp') return json(res, mockDieTemp());
     if (p === '/api/costean/mm40t') return json(res, mm40t());
     if (p === '/api/costean' || p === '/api/costean/status') return json(res, costean());
     if (p === '/api/costean/history') return json(res, rollup());

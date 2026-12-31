@@ -212,6 +212,24 @@ float BM1370_send_hash_frequency(float target_freq)
     return frequency;
 }
 
+float BM1370_send_chip_hash_frequency(uint8_t chip_addr, float target_freq)
+{
+    uint8_t fb_divider, refdiv, postdiv1, postdiv2;
+    float frequency;
+
+    pll_get_parameters(target_freq, 160, 239, &fb_divider, &refdiv, &postdiv1, &postdiv2, &frequency);
+
+    uint8_t vdo_scale = (fb_divider * FREQ_MULT / refdiv >= 2400) ? 0x50 : 0x40;
+    uint8_t postdiv = (((postdiv1 - 1) & 0xf) << 4) | ((postdiv2 - 1) & 0xf);
+    uint8_t freqbuf[6] = {chip_addr, 0x08, vdo_scale, fb_divider, refdiv, postdiv};
+
+    _send_BM1370(TYPE_CMD | GROUP_SINGLE | CMD_WRITE, freqbuf, 6, BM1370_SERIALTX_DEBUG);
+
+    ESP_LOGI(TAG, "Setting chip 0x%02X frequency to %g MHz (actual %g MHz)", chip_addr, target_freq, frequency);
+
+    return frequency;
+}
+
 uint8_t BM1370_init(GlobalState * GLOBAL_STATE)
 {
     // set version mask
@@ -388,12 +406,25 @@ task_result * BM1370_process_work(GlobalState * GLOBAL_STATE)
     }
     
     if (!asic_result.is_job_response) {
-        result.register_type = REGISTER_MAP[asic_result.cmd.register_address];
+        uint8_t reg_addr = asic_result.cmd.register_address;
+        result.register_address = reg_addr;
+        if (reg_addr == 0xBD) {
+            result.register_type = REGISTER_ADC_DATAOUT;
+#ifdef CONFIG_COSTEAN_BOARD_MM40T
+        } else if (reg_addr >= 0xB8 && reg_addr <= 0xBC) {
+            /* 40t.8: ADC control register readback for the die-temp diagnostic capture */
+            result.register_type = REGISTER_ADC_CTRL;
+#endif
+        } else if (reg_addr < (sizeof(REGISTER_MAP) / sizeof(REGISTER_MAP[0]))) {
+            result.register_type = REGISTER_MAP[reg_addr];
+        } else {
+            result.register_type = REGISTER_INVALID;
+        }
         if (result.register_type == REGISTER_INVALID) {
-            ESP_LOGW(TAG, "Unknown register read: %02x", asic_result.cmd.register_address);
+            ESP_LOGW(TAG, "Unknown register read: %02x", reg_addr);
             return NULL;
         }
-        result.asic_nr = asic_result.cmd.asic_address / address_interval;
+        result.asic_nr = (address_interval > 0) ? (asic_result.cmd.asic_address / address_interval) : 0;
         result.value = ntohl(asic_result.cmd.value);
         
         return &result;
@@ -443,4 +474,41 @@ void BM1370_read_registers(GlobalState * GLOBAL_STATE)
             }
         }
     }
+}
+
+uint8_t BM1370_get_address_interval(void)
+{
+    return (address_interval > 0 && address_interval <= 255) ? (uint8_t)address_interval : 0;
+}
+
+void BM1370_write_chip_register(uint8_t chip_addr, uint8_t reg_addr, uint32_t value)
+{
+    uint8_t payload[6] = {
+        chip_addr,
+        reg_addr,
+        (uint8_t)((value >> 24) & 0xFF),
+        (uint8_t)((value >> 16) & 0xFF),
+        (uint8_t)((value >> 8) & 0xFF),
+        (uint8_t)(value & 0xFF),
+    };
+    _send_BM1370((TYPE_CMD | GROUP_SINGLE | CMD_WRITE), payload, 6, BM1370_SERIALTX_DEBUG);
+}
+
+void BM1370_write_broadcast_register(uint8_t reg_addr, uint32_t value)
+{
+    uint8_t payload[6] = {
+        0x00,
+        reg_addr,
+        (uint8_t)((value >> 24) & 0xFF),
+        (uint8_t)((value >> 16) & 0xFF),
+        (uint8_t)((value >> 8) & 0xFF),
+        (uint8_t)(value & 0xFF),
+    };
+    _send_BM1370((TYPE_CMD | GROUP_ALL | CMD_WRITE), payload, 6, BM1370_SERIALTX_DEBUG);
+}
+
+void BM1370_read_chip_register(uint8_t chip_addr, uint8_t reg_addr)
+{
+    uint8_t payload[2] = { chip_addr, reg_addr };
+    _send_BM1370((TYPE_CMD | GROUP_SINGLE | CMD_READ), payload, 2, BM1370_SERIALTX_DEBUG);
 }

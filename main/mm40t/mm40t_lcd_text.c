@@ -145,7 +145,7 @@ static const struct { short budget; mm40t_lcd_font_t font; } k_line[MM40T_LCD_LI
     [E_M_HASH] = {96, MM40T_F28},  [E_M_UNIT] = {80, MM40T_F12},  [E_M_PCT] = {96, MM40T_F10},
     [E_M_OK] = {68, MM40T_F16},    [E_M_REJ] = {84, MM40T_F16},   [E_M_POOL] = {154, MM40T_F14},
     [E_M_IP] = {90, MM40T_F14},    [E_M_UP] = {62, MM40T_F14},   [E_M_BLOCKS] = {120, MM40T_F10},
-    [E_T_CHIP] = {48, MM40T_F20},  [E_T_BOARD] = {48, MM40T_F20}, [E_T_TARGET] = {136, MM40T_F10},
+    [E_T_CHIP] = {48, MM40T_F20},  [E_T_BOARD] = {48, MM40T_F20}, [E_T_TARGET] = {136, MM40T_F10}, [E_T_DIE] = {192, MM40T_F10},
     [E_T_FAN1_PCT] = {36, MM40T_F12}, [E_T_FAN1_RPM] = {52, MM40T_F10},
     [E_T_FAN2_PCT] = {36, MM40T_F12}, [E_T_FAN2_RPM] = {52, MM40T_F10},
     [E_P_W] = {118, MM40T_F40},    [E_P_UNIT] = {44, MM40T_F16},  [E_P_PROFILE] = {104, MM40T_F10},
@@ -295,6 +295,10 @@ void mm40t_lcd_format(const mm40t_lcd_view_t *v, char L[MM40T_LCD_LINES][MM40T_L
     fit_line(L[E_T_BOARD], E_T_BOARD, t);
     snprintf(t, sizeof t, "target %.0f " DEG "C", (double) target);
     fit_line(L[E_T_TARGET], E_T_TARGET, t);
+    if (v->die_max_c > 0.0f && v->die_max_chip > 0) {
+        snprintf(t, sizeof t, "DIE MAX #%u %.1f" DEG "C (EXP)", (unsigned) v->die_max_chip, (double) v->die_max_c);
+        fit_line(L[E_T_DIE], E_T_DIE, t);
+    }
     g->chip_bar = permille(v->chip_c, 0, 100.0f);
     g->target_mark = permille(target, 0, 100.0f);
     g->board_bar = permille(v->board_c, 0, 120.0f);

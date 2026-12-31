@@ -5,6 +5,8 @@
 #include "sdkconfig.h"
 #ifdef CONFIG_COSTEAN_BOARD_MM40T
 #include "mm40t/mm40t_power.h"
+#include "mm40t/mm40t_die_temp.h"
+#include "mm40t/mm40t_chips.h"
 #endif
 #include "esp_psram.h"
 #include "esp_heap_caps.h"
@@ -216,6 +218,8 @@ void app_main(void)
     if (system_init_ret == ESP_OK) {
 #ifdef CONFIG_COSTEAN_BOARD_MM40T
         mm40t_probe_buses(&GLOBAL_STATE);
+        mm40t_die_temp_start(&GLOBAL_STATE);
+        mm40t_chips_start(&GLOBAL_STATE);
         if (xTaskCreate(MM40T_POWER_task, "power management", 8192, (void *) &GLOBAL_STATE, 10, NULL) != pdPASS) {
 #else
         if (xTaskCreate(POWER_MANAGEMENT_task, "power management", 8192, (void *) &GLOBAL_STATE, 10, NULL) != pdPASS) {

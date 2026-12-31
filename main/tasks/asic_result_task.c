@@ -17,6 +17,10 @@
 #include "scoreboard.h"
 #include "self_test.h"
 #include "pool_split.h"
+#ifdef CONFIG_COSTEAN_BOARD_MM40T
+#include "mm40t/mm40t_die_temp.h"
+#include "mm40t/mm40t_chips.h"
+#endif
 
 static const char *TAG = "asic_result";
 
@@ -40,6 +44,17 @@ void ASIC_result_task(void *pvParameters)
         }
 
         if (asic_result->register_type != REGISTER_INVALID) {
+#ifdef CONFIG_COSTEAN_BOARD_MM40T
+            if (asic_result->register_type == REGISTER_ADC_DATAOUT) {
+                mm40t_die_temp_on_rx(asic_result->asic_nr, asic_result->register_address, asic_result->value, asic_result->timestamp_us);
+                continue;
+            }
+            if (asic_result->register_type == REGISTER_ADC_CTRL) {
+                /* 40t.8: ADC control readback (0xB8..0xBC) goes only to the die-temp diagnostic capture */
+                mm40t_die_temp_on_rx(asic_result->asic_nr, asic_result->register_address, asic_result->value, asic_result->timestamp_us);
+                continue;
+            }
+#endif
             hashrate_monitor_register_read(GLOBAL_STATE, asic_result->register_type, asic_result->asic_nr, asic_result->value, asic_result->timestamp_us);
             continue;
         }
@@ -177,6 +192,9 @@ void ASIC_result_task(void *pvParameters)
         //log the ASIC response
         ESP_LOGI(TAG, "ID: %s, ASIC nr: %d, Core: %d/%d, ver: %08" PRIX32 " Nonce %08" PRIX32 " diff %.1f of %g.", active_job->jobid, asic_result->asic_nr, asic_result->core_id, asic_result->small_core_id, asic_result->rolled_version, asic_result->nonce, nonce_diff, active_job->pool_diff);
 
+#ifdef CONFIG_COSTEAN_BOARD_MM40T
+        mm40t_chips_on_nonce(asic_result->asic_nr);
+#endif
         SYSTEM_notify_found_nonce(GLOBAL_STATE, nonce_diff, active_job->target);
 
         scoreboard_add(&GLOBAL_STATE->SYSTEM_MODULE.scoreboard, nonce_diff, active_job->jobid, active_job->extranonce2, active_job->ntime, asic_result->nonce, version_bits);

@@ -27,6 +27,8 @@ typedef enum
     REGISTER_DOMAIN_3_COUNT,
     REGISTER_ERROR_COUNT,    // error count register (all)
     REGISTER_PLL_PARAM,      // PLL/clock config readback (BM1370)
+    REGISTER_ADC_DATAOUT,    // on-chip ADC data out 0xBD (BM1370)
+    REGISTER_ADC_CTRL,       // 40t.8: on-chip ADC control readback 0xB8..0xBC (BM1370, diagnostic only)
 } register_type_t;
 
 typedef struct task_result
@@ -41,6 +43,7 @@ typedef struct task_result
     uint32_t value;
     uint8_t core_id;
     uint8_t small_core_id;
+    uint8_t register_address; // 40t.8: register address of a register response (BM1370)
     // ---- timestamp
     uint64_t timestamp_us;
 } task_result;

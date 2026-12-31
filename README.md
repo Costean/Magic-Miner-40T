@@ -11,13 +11,13 @@
 
 Costean OS is a custom, open-source firmware for the Magic Miner 40T. (A *costean*, pronounced COS-teen, is an old mining word for a trench dug to find the lode.) It is based on the open-source [bitaxeorg/ESP-Miner](https://github.com/bitaxeorg/ESP-Miner) firmware (GPL-3.0), ported to the 40T's ESP32-P4 board, with a Costean OS web UI and 40T-specific power, safety, schedule and LCD code. It is the Magic Miner 40T sibling of [Costean OS for the Bitaxe Gamma 602](https://github.com/Costean/costean-os), [Costean OS for the NerdOctAxe Gamma](https://github.com/Costean/costean-os-nerdoctaxe) and [Costean OS for the NexusL1](https://github.com/Costean/costean-os-nexusl1).
 
-Version: **1.0.0-40t.6**, built with **ESP-IDF v6.0.3** for `esp32p4`.
+Version: **1.0.0-40t.11**, built with **ESP-IDF v6.0.3** for `esp32p4`.
 
 **Not affiliated with, or endorsed by, Magic Miner or the Bitaxe project.**
 
 ![Dashboard](docs/screenshots/web-dashboard-40t5.png)
 
-## Features (1.0.0-40t.6)
+## Features (1.0.0-40t.11)
 
 - **Safe rails-off shutdown.** The dashboard **Shut down** button ramps the clock down, switches the PSU output off, confirms the output is off, and cools the board. The LCD then shows **SAFE TO UNPLUG**. A manual shutdown stays shut down until you press Start.
 - **Schedules tab** in the web UI:
@@ -27,11 +27,14 @@ Version: **1.0.0-40t.6**, built with **ESP-IDF v6.0.3** for `esp32p4`.
   - **Standby windows**: the hashboard is shut down safely at the start of the window (fans stay at 25 %) and starts again at the end, like Start mining.
   - **Scheduled performance profiles**: a window can run **Power Saving** (500 MHz / 11,000 mV), **Balanced** (600 MHz / 11,500 mV), **Performance** (675 MHz / 11,500 mV) or your **saved Custom profile**. The saved Custom profile is stored separately, so switching presets or rebooting does not erase it. Scheduled profiles never overwrite your baseline profile; when the window ends the miner ramps smoothly back to it. Standby always wins over profile windows.
 - **Failover pool auto-reboot.** If the miner stays on the fallback pool for a set time (default 30 minutes, can be turned off), it checks that the primary pool is reachable, shuts the hashboard down safely and restarts so it reconnects to the primary pool. It never restarts while the primary pool is unreachable, so it cannot cause a reboot loop.
+- **Per-Chip Frequency Tuning (new in 1.0.0-40t.10).** The Hashboard page has a **Per-Chip Frequency Tuning** panel for the 30 BM1370 chips. Each chip shows its frequency, its offset from the global frequency, and its HW error rate over the last 1 and 10 minutes. **−** and **+** change one chip by 6.25 MHz, **↺** resets one chip, and **Reset All** puts every chip back to the global frequency. Each chip is kept between global − 150 MHz and global + 25 MHz, and no higher than 525 MHz unless the global frequency is higher (at the 500 MHz Power Saving clock that is 350 to 525 MHz). The offsets are saved in the miner's settings (NVS) and applied again after a restart, once hashing has been stable for 15 seconds. **Suggest** is a button you press yourself: it slows the chip with the most errors by 6.25 MHz, tries it for 60 seconds, keeps the change only if that chip's errors dropped, and moves on, for up to 10 chips or 15 minutes. It never runs by itself. Safety net: if the miner restarts abnormally more than 2 times before the offsets have run stably for 5 minutes, it boots with the saved offsets switched off and says so on the Hashboard page. **Reset All**, or changing a chip, switches them back on. API: `GET` / `POST /api/costean/mm40t/chips`. See [How to tune your 40T for fewer errors](#how-to-tune-your-40t-for-fewer-errors).
+- **Dashboard fix (new in 1.0.0-40t.11).** In the internal 40t.10 build the web server ran out of URI handler slots, so the dashboard pages did not load. The limit is raised from 30 to 48, and a failed handler registration is now logged.
+- **Experimental BM1370 die temperature (off by default).** 40t.7 to 40t.9 added a reading from each BM1370's on-chip temperature sensor. On the 40T hardware it is **not reliable**: the second half of the sensor readout (phase B) did not give usable values in testing. In 40t.11 the background polling is **off by default**, the web UI does not show it, and it never controls fans, throttling or safety shutdowns. The diagnostic API (`/api/costean/mm40t/die-temp` and `/die-temp/capture`) is still there for testing only. Leave it off. Use the board temperature sensors for temperatures.
 - **More forgiving pool reconnects (new in 1.0.0-40t.6).** If a pool that was working drops, the miner retries it up to 8 times with increasing waits (about a minute plus connect timeouts) before switching to the fallback pool or pausing, so a short pool restart or pool handoff does not drop it to the fallback. A pool that never connected gets 5 attempts. The check that looks for the primary pool coming back now reads the pool's reply across split packets and several lines, and treats a rejected login as a failed check.
 - **Diagnostics & Logs with an Event Timeline (new in 1.0.0-40t.6).** The Diagnostics & Logs page shows a timeline of up to 128 events (boots, pool connects, drops, failover and recovery, standby, scheduled profile changes, safety trips) and the firmware log with real date and time in the miner's time zone. Colour codes are removed, the frequent share lines are hidden by default, and the page adds filters, search, auto-refresh and a `.txt` download.
 - **Block Found LCD screen.** When the miner finds a block, the front LCD shows the Block Found celebration screen until it is dismissed from the web UI.
 - **Wi-Fi and Ethernet.** Ethernet is the main connection when the cable has an IP address; Wi-Fi (through the ESP32-C5 co-processor, stock co-processor firmware unchanged) is also supported, including the setup hotspot.
-- **Costean OS web UI** (Svelte), built into the firmware: Dashboard (with Shut down / Start), Pools & Split, Hashboard (30-chip map), Power & Tuning (profiles and saved Custom profile), Schedules, System, Diagnostics & Logs, Update & Recovery.
+- **Costean OS web UI** (Svelte), built into the firmware: Dashboard (with Shut down / Start), Pools & Split, Hashboard (30-chip map and Per-Chip Frequency Tuning), Power & Tuning (profiles and saved Custom profile), Schedules, System, Diagnostics & Logs, Update & Recovery.
 - **Safety limits kept in firmware**: hard limits on voltage (10,500 to 11,700 mV) and frequency (400 to 850 MHz), start-up gates (sensors, PSU link, all 30 chips), and trips for over-temperature, fan failure, PSU read errors and unreadable sensors. Every clamp and trip is listed in [`docs/mm40t/SAFETY.md`](docs/mm40t/SAFETY.md).
 - **Open source**, licensed GPL-3.0.
 - **No dev fee.** The default pool is `public-pool.io` (fallback `solo.ckpool.org`) with the placeholder wallet, so set **your own pool and wallet**. On first boot Costean OS carries over the Wi-Fi, hostname and pool settings already saved by the stock firmware, without changing them.
@@ -42,13 +45,47 @@ More screenshots (demo data) are in [`docs/screenshots/`](docs/screenshots/) and
 
 ![Power & Tuning with saved Custom profile](docs/screenshots/web-power-custom-40t5.png)
 
+## How to tune your 40T for fewer errors
+
+This is for tuning **by hand**, with no helper program. It takes a while, because every change needs time to settle. Go one step at a time.
+
+**Why tune at all?** A hardware (HW) error is a result a chip got wrong. The pool does not pay for it, but the chip still used power to make it, so a high error rate wastes watts. The Hashboard page shows the error rate of each chip and of the whole miner ("chain HW error"), over the last 1 minute (1m) and the last 10 minutes (10m).
+
+**All 30 chips share one voltage.** The 30 BM1370 chips are on one shared voltage rail (the core voltage), so voltage can only be changed for the whole miner. Frequency is the only setting that can be changed per chip. Slowing one weak chip down a little can lower its errors without slowing the others.
+
+1. **Wait about 15 minutes after a boot or restart before you judge anything.** For the first minute or two after boot, the 1-minute error numbers are wrong and read far too high. Let the miner run for about 15 minutes, then read the **10m** figures.
+2. **Note your starting point.** Write down the total (chain) error rate, hashrate, watts and chip temperature.
+3. **Run Suggest once or twice.** On the Hashboard page, in **Per-Chip Frequency Tuning**, press **Suggest**. It picks the chip with the most errors, slows it by one 6.25 MHz step, and watches it for 60 seconds. It keeps the change only if that chip's errors dropped, and otherwise puts it back. Then it moves on to the next chip, for up to 10 chips or 15 minutes. It never starts by itself. Wait about 15 minutes after it finishes, then check the total errors again. You can run it a second time.
+4. **If total errors are still above about 5%, raise the core voltage.** On **Power & Tuning**, choose the Custom profile and raise the core voltage by **100 mV at a time**. **Stay at or under 11,500 mV.** After each step, wait 10 to 15 minutes and check:
+   - the total error rate (10m),
+   - the chip temperature: keep it **under 68 °C**,
+   - the watts: more voltage means more power.
+5. **Stop raising the voltage when a step improves errors by less than about 1 point.** More voltage past that point mostly adds heat and watts.
+6. **If one or two chips are still much worse than the rest,** slow just those chips. On the Hashboard page, press **−** on that chip to lower it by one 6.25 MHz step. Wait 10 to 15 minutes and keep the change only if that chip's errors went down. Repeat one step at a time if needed. Slowing one chip by 6.25 MHz costs only a small amount of hashrate.
+
+**Example from a test unit** (one miner, results will differ from unit to unit):
+
+| Setting | Chain HW error rate | Change |
+|---|---|---|
+| 500 MHz / 11,000 mV, no chip offsets (start) | about 10% | |
+| 500 MHz / 11,300 mV, with per-chip offsets | about 5% | about 28 W more |
+
+On that test unit the final result was about 5.3% errors at about 30.6 TH/s and about 498 W. Some chips stayed high even after slowing them, so tuning lowers errors but does not always remove them.
+
+### How to undo tuning
+
+- **Per-chip changes:** on the Hashboard page, press **Reset All**. Every chip goes back to the global frequency.
+- **Voltage and frequency:** on **Power & Tuning**, select the **Power Saving** profile: **500 MHz / 11,000 mV** (the first-boot default).
+
+![Per-Chip Frequency Tuning panel on the Hashboard page (demo data)](docs/screenshots/web-chips-tuning-40t11.png)
+
 ## Downloads
 
 Get the files from the [Releases](../../releases) page.
 
 | File | What it is |
 |------|------------|
-| `esp-miner-MagicMiner40T-1.0.0-40t.6.bin` | Costean OS app image. Written to **ota_1 at 0xB20000** over USB. The Costean web UI is built in; there is no separate www.bin. |
+| `esp-miner-MagicMiner40T-1.0.0-40t.11.bin` | Costean OS app image. Written to **ota_1 at 0xB20000** over USB. The Costean web UI is built in; there is no separate www.bin. |
 | `otadata_boot_ota1.bin` | 8 KB otadata image that makes the stock bootloader start ota_1 (Costean OS). Written to **0xF20000**. |
 | `SHA256SUMS.txt` | SHA-256 of the two files above. Check with `sha256sum -c SHA256SUMS.txt`. |
 
@@ -73,12 +110,12 @@ Full instructions: [`docs/mm40t/FLASHING.md`](docs/mm40t/FLASHING.md). Read that
 # 1. Write the Costean OS app into ota_1
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after no_reset \
     write_flash --flash_mode keep --flash_freq keep --flash_size keep \
-    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.6.bin
+    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.11.bin
 
 # 2. Verify it
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after no_reset \
     verify_flash --flash_mode keep --flash_freq keep --flash_size keep \
-    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.6.bin
+    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.11.bin
 
 # 3. Only after step 2 says "verify OK": point otadata at ota_1
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after hard_reset \
@@ -87,6 +124,8 @@ esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after hard_
 ```
 
 Then unplug and reconnect the miner. If anything stops halfway, otadata still points at stock ota_0 and the miner boots stock as before.
+
+> **Check the addresses before you write.** The firmware goes to **0xB20000** and otadata goes to **0xF20000**. **0x2000 is the bootloader and 0xB000 is the partition table.** They are *not* the firmware addresses. Writing the firmware to 0x2000 or 0xB000 can stop the miner from booting.
 
 ### Flash layout (stock partition table at 0xB000, never rewritten)
 
@@ -155,6 +194,6 @@ Host tests: `test/costean/run.sh` (needs g++/gcc with AddressSanitizer). `npm ru
 
 ## Credits and license
 
-Costean OS for the Magic Miner 40T is based on [bitaxeorg/ESP-Miner](https://github.com/bitaxeorg/ESP-Miner) by the Bitaxe / OSMU contributors (GPL-3.0). The firmware is licensed under the GNU General Public License v3.0, and so is Costean OS; see [LICENSE](LICENSE). The Costean web UI is GPL-3.0-or-later.
+Costean OS for the Magic Miner 40T is based on [bitaxeorg/ESP-Miner](https://github.com/bitaxeorg/ESP-Miner) by the Bitaxe / OSMU contributors (GPL-3.0). The experimental BM1370 on-chip ADC die temperature sequence and conversion formula follow the register documentation in [GPTechinno/bm13xx-rs](https://github.com/GPTechinno/bm13xx-rs) (`bm1370` crate, GPL-3.0-or-later), re-implemented in C for Costean OS. The firmware is licensed under the GNU General Public License v3.0, and so is Costean OS; see [LICENSE](LICENSE). The Costean web UI is GPL-3.0-or-later.
 
 This is an unofficial firmware and is not affiliated with or endorsed by Magic Miner or the Bitaxe project. All product names belong to their owners.

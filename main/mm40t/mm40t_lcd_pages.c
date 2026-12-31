@@ -260,6 +260,7 @@ static void build_thermals(lv_obj_t *p)
     s_target_mark = box(p, 176, 28, 2, 20, C_TEXT, 0);
     elem(p, E_T_TARGET, 176, 46, C_MUTE, LV_TEXT_ALIGN_CENTER);
     text(p, "FANS", 8, 100, 0, MM40T_F10, C_MUTE, LV_TEXT_ALIGN_LEFT);
+    elem(p, E_T_DIE, 120, 100, C_COPPER_HI, LV_TEXT_ALIGN_RIGHT);
     static const mm40t_lcd_line_t pct[2] = {E_T_FAN1_PCT, E_T_FAN2_PCT}, rpm[2] = {E_T_FAN1_RPM, E_T_FAN2_RPM};
     for (int i = 0; i < 2; i++) {
         int y = 116 + i * 24;

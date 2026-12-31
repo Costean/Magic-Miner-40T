@@ -29,6 +29,10 @@ Download mode is entered by the ESP32-P4 USB-Serial/JTAG port. There is no BOOT 
 **Opening the USB serial port can reset the ESP32-P4**, so do not open it just to watch logs. Read logs from the web UI
 (Diagnostics & Logs) or `GET /api/system/logs` instead.
 
+> **Check the addresses before you write.** The firmware `.bin` goes to **0xB20000** (ota_1) and `otadata_boot_ota1.bin` goes to **0xF20000**.
+> **0x2000 is the stock bootloader and 0xB000 is the partition table.** They are *not* the firmware addresses, even though some
+> ESP32 guides use 0x1000 or 0x2000 for the bootloader of a full image. Writing the firmware there can stop the miner from booting.
+
 ## Flash layout (stock partition table at 0xB000, never rewritten)
 
 | offset | size | content | Costean OS install |
@@ -55,12 +59,12 @@ stock ota_0 and the miner boots stock as before.
 # 1. Write the Costean OS app into ota_1
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after no_reset \
     write_flash --flash_mode keep --flash_freq keep --flash_size keep \
-    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.6.bin
+    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.11.bin
 
 # 2. Verify it
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after no_reset \
     verify_flash --flash_mode keep --flash_freq keep --flash_size keep \
-    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.6.bin
+    0xB20000 esp-miner-MagicMiner40T-1.0.0-40t.11.bin
 
 # 3. Only after step 2 says "verify OK": point otadata at ota_1
 esptool.py --chip esp32p4 -p PORT -b 115200 --before default_reset --after hard_reset \
@@ -87,7 +91,7 @@ Espressif's browser flasher (esptool-js) instead of the command line:
 
 - Baud rate **115200**. If it switches to a higher baud rate and fails, reconnect at 115200.
 - Leave **Flash Mode, Flash Frequency and Flash Size on "keep"**.
-- Add exactly two rows: `esp-miner-MagicMiner40T-1.0.0-40t.6.bin` at **0xB20000**, and `otadata_boot_ota1.bin` at **0xF20000**.
+- Add exactly two rows: `esp-miner-MagicMiner40T-1.0.0-40t.11.bin` at **0xB20000**, and `otadata_boot_ota1.bin` at **0xF20000**.
   Do not put 0x0 in an address field.
 - Do not tick erase.
 

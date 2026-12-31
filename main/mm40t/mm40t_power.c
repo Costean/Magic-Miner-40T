@@ -1,4 +1,5 @@
 #include "mm40t_power.h"
+#include "mm40t_chips.h"
 
 #include <math.h>
 #include <string.h>
@@ -480,6 +481,7 @@ static void hashboard_off(GlobalState *gs, bool fans_full)
         gs->POWER_MANAGEMENT_MODULE.expected_hashrate = 0;
         ASIC_set_frequency(gs);
     }
+    mm40t_chips_on_hashboard_off();
     asic_hold_reset_low();             /* layer 1: chips in reset, whatever the PSU does next */
     gs->ASIC_initalized = false;
     VCORE_set_voltage(gs, 0.0f);       /* layer 2: stock OFF command (0x85, payload 01 02) */
@@ -1267,6 +1269,7 @@ void MM40T_POWER_task(void *pvParameters)
                 pm->expected_hashrate = mm40t_expected_ghs(f);
                 ASIC_set_frequency(gs);
                 ASIC_set_nonce_space(gs);
+                mm40t_chips_on_global_freq_changed(f);
                 s_safety.run_freq = f;
                 last_freq = f;
             }

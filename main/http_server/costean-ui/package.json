@@ -1,7 +1,7 @@
 {
   "name": "costean-bitaxe-ui",
   "private": true,
-  "version": "1.0.0-40t.6",
+  "version": "1.0.0-40t.11",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "description": "Costean OS web UI for the Magic Miner 40T (HQ01, 30x BM1370)",

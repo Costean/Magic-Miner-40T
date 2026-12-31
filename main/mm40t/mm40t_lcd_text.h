@@ -19,7 +19,7 @@ typedef enum {
     /* main */
     E_M_HASH, E_M_UNIT, E_M_PCT, E_M_OK, E_M_REJ, E_M_POOL, E_M_IP, E_M_UP, E_M_BLOCKS,
     /* thermals */
-    E_T_CHIP, E_T_BOARD, E_T_TARGET, E_T_FAN1_PCT, E_T_FAN1_RPM, E_T_FAN2_PCT, E_T_FAN2_RPM,
+    E_T_CHIP, E_T_BOARD, E_T_TARGET, E_T_DIE, E_T_FAN1_PCT, E_T_FAN1_RPM, E_T_FAN2_PCT, E_T_FAN2_RPM,
     /* power */
     E_P_W, E_P_UNIT, E_P_PROFILE, E_P_EFF, E_P_VOUT, E_P_IOUT, E_P_VIN, E_P_FOOT,
     /* pools: 4 rows */
@@ -66,6 +66,8 @@ typedef struct {
     float freq_mhz;
     uint16_t volt_mv;
     float chip_c, board_c;       /* <= 0 means no reading */
+    float die_max_c;             /* 40t.7 experimental display-only hottest BM1370 die temp; <= 0 = hidden */
+    uint8_t die_max_chip;        /* 1..30 chip number for die_max_c */
     float target_c;
     float fan_pct;
     uint16_t fan_rpm, fan2_rpm;

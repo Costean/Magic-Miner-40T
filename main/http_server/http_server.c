@@ -16,6 +16,8 @@
 #include "mm40t/mm40t_api.h"
 #include "mm40t/mm40t_power.h"
 #include "mm40t/mm40t_lcd.h"
+#include "mm40t/mm40t_die_temp.h"
+#include "mm40t/mm40t_chips.h"
 #endif
 #include "esp_netif.h"
 #include "esp_system.h"
@@ -1510,6 +1512,111 @@ static esp_err_t POST_dismiss_block_found(httpd_req_t * req)
 }
 
 #ifdef CONFIG_COSTEAN_BOARD_MM40T
+
+/* 40t.10: POST /api/costean/mm40t/chips: per-chip frequency tuning (set, step, reset, reset_all, suggest_run, suggest_stop). */
+static esp_err_t POST_mm40t_chips(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    if (set_cors_headers(req) != ESP_OK) { httpd_resp_send_500(req); return ESP_OK; }
+
+    int total_len = req->content_len;
+    char * buf = ((rest_server_context_t *) (req->user_ctx))->scratch;
+    if (total_len <= 0 || total_len >= SCRATCH_BUFSIZE) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad length");
+    }
+    int cur_len = 0;
+    while (cur_len < total_len) {
+        int received = httpd_req_recv(req, buf + cur_len, total_len - cur_len);
+        if (received <= 0) {
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "receive failed");
+        }
+        cur_len += received;
+    }
+    buf[total_len] = '\0';
+    cJSON *body = cJSON_Parse(buf);
+    if (!body) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+    }
+
+    const char *err = mm40t_chips_handle_post(GLOBAL_STATE, body);
+    cJSON_Delete(body);
+    if (err) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, err);
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    cJSON *resp = mm40t_chips_status_json(GLOBAL_STATE);
+    esp_err_t res = HTTP_send_json(req, resp, &api_common_prebuffer_len);
+    cJSON_Delete(resp);
+    return res;
+}
+
+/* 40t.7: POST /api/costean/mm40t/die-temp/capture: record a multi-sample validation run across all 30 BM1370 chips. */
+#ifdef CONFIG_COSTEAN_BOARD_MM40T
+static esp_err_t POST_mm40t_die_temp_capture(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    if (set_cors_headers(req) != ESP_OK) { httpd_resp_send_500(req); return ESP_OK; }
+
+    char label[32] = "test";
+    uint8_t samples = 2;
+    char variant[16] = "";
+    bool readback = true;
+
+    char qbuf[96] = "";
+    if (httpd_req_get_url_query_str(req, qbuf, sizeof(qbuf)) == ESP_OK) {
+        httpd_query_key_value(qbuf, "label", label, sizeof(label));
+        httpd_query_key_value(qbuf, "variant", variant, sizeof(variant));
+        char rbuf[8] = "";
+        if (httpd_query_key_value(qbuf, "readback", rbuf, sizeof(rbuf)) == ESP_OK && rbuf[0] == '0') readback = false;
+        char sbuf[8] = "";
+        if (httpd_query_key_value(qbuf, "samples", sbuf, sizeof(sbuf)) == ESP_OK && sbuf[0]) {
+            int n = atoi(sbuf);
+            if (n >= 1 && n <= 3) samples = (uint8_t)n;
+        }
+    }
+
+    if (req->content_len > 0 && req->content_len < SCRATCH_BUFSIZE) {
+        char *buf = ((rest_server_context_t *)(req->user_ctx))->scratch;
+        int cur = 0;
+        while (cur < req->content_len) {
+            int r = httpd_req_recv(req, buf + cur, req->content_len - cur);
+            if (r <= 0) break;
+            cur += r;
+        }
+        buf[cur] = '\0';
+        cJSON *body = cJSON_Parse(buf);
+        if (body) {
+            cJSON *jl = cJSON_GetObjectItem(body, "label");
+            if (jl && cJSON_IsString(jl) && jl->valuestring[0]) {
+                snprintf(label, sizeof(label), "%s", jl->valuestring);
+            }
+            cJSON *js = cJSON_GetObjectItem(body, "samplesPerChip");
+            if (js && cJSON_IsNumber(js)) {
+                int n = (int)js->valuedouble;
+                if (n >= 1 && n <= 3) samples = (uint8_t)n;
+            }
+            cJSON *jv = cJSON_GetObjectItem(body, "variant");
+            if (jv && cJSON_IsString(jv) && jv->valuestring[0]) {
+                snprintf(variant, sizeof(variant), "%s", jv->valuestring);
+            }
+            cJSON *jr = cJSON_GetObjectItem(body, "readback");
+            if (jr && cJSON_IsBool(jr)) readback = cJSON_IsTrue(jr);
+            cJSON_Delete(body);
+        }
+    }
+
+    const char *err = mm40t_die_temp_start_capture_ex(GLOBAL_STATE, label, samples, variant, readback);
+    if (err) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, err);
+
+    httpd_resp_set_type(req, "application/json");
+    cJSON *resp = mm40t_die_temp_capture_json();
+    esp_err_t res = HTTP_send_json(req, resp, &api_common_prebuffer_len);
+    cJSON_Delete(resp);
+    return res;
+}
+#endif
+
 /* 40t.17: POST /api/costean/shutdown: stop hashing, ramp the hashboard down, rail off, cool, "safe to unplug".
  * Only flags the request; the 40T power task does the work. A normal restart (POST /api/system/restart) mines again. */
 static esp_err_t POST_costean_shutdown(httpd_req_t * req)
@@ -1730,6 +1837,31 @@ static esp_err_t GET_costean(httpd_req_t * req)
     } else if (strncmp(req->uri, "/api/costean/events", 19) == 0) {
         root = costean_events_json();
 #ifdef CONFIG_COSTEAN_BOARD_MM40T
+    } else if (strncmp(req->uri, "/api/costean/mm40t/die-temp/capture", 35) == 0) {
+        char qbuf[64] = "", fmt[16] = "", dl[8] = "";
+        if (httpd_req_get_url_query_str(req, qbuf, sizeof(qbuf)) == ESP_OK) {
+            httpd_query_key_value(qbuf, "format", fmt, sizeof(fmt));
+            httpd_query_key_value(qbuf, "download", dl, sizeof(dl));
+        }
+        if (strcmp(fmt, "txt") == 0 || strcmp(fmt, "text") == 0) {
+            char *txt = mm40t_die_temp_capture_text();
+            if (!txt) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+            httpd_resp_set_type(req, "text/plain; charset=utf-8");
+            if (dl[0] == '1') {
+                httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"mm40t-die-temp-capture.txt\"");
+            }
+            esp_err_t res = httpd_resp_send(req, txt, HTTPD_RESP_USE_STRLEN);
+            free(txt);
+            return res;
+        }
+        if (dl[0] == '1') {
+            httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"mm40t-die-temp-capture.json\"");
+        }
+        root = mm40t_die_temp_capture_json();
+    } else if (strncmp(req->uri, "/api/costean/mm40t/chips", 24) == 0) {
+        root = mm40t_chips_status_json(GLOBAL_STATE);
+    } else if (strncmp(req->uri, "/api/costean/mm40t/die-temp", 27) == 0) {
+        root = mm40t_die_temp_status_json(GLOBAL_STATE);
     } else if (strncmp(req->uri, "/api/costean/mm40t", 18) == 0) {
         root = mm40t_status_json(GLOBAL_STATE);
 #endif
@@ -2349,6 +2481,8 @@ esp_err_t http_404_error_handler(httpd_req_t * req, httpd_err_code_t err)
     return ESP_OK;
 }
 
+#include "uri_register.h"
+
 esp_err_t start_rest_server(GlobalState * global_state)
 {
     system_api_refresh_boot_partition();   // costean.9: main task (internal stack) reads the boot slot once
@@ -2366,7 +2500,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.stack_size = 8192;
     config.max_open_sockets = 20;
-    config.max_uri_handlers = 30;
+    config.max_uri_handlers = 48;
     config.close_fn = websocket_close_fn;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
@@ -2383,7 +2517,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = handle_options_request, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &api_options_uri);
+    costean_register_uri(server, &api_options_uri, TAG);
 
     httpd_uri_t recovery_explicit_get_uri = {
         .uri = "/recovery", 
@@ -2391,7 +2525,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = rest_recovery_handler, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &recovery_explicit_get_uri);
+    costean_register_uri(server, &recovery_explicit_get_uri, TAG);
     
     // Register theme API endpoints
     ESP_ERROR_CHECK(register_theme_api_endpoints(server, rest_context));
@@ -2403,7 +2537,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_info, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_info_get_uri);
+    costean_register_uri(server, &system_info_get_uri, TAG);
 
     /* URI handler for setting boot partition */
     httpd_uri_t system_boot_post_uri = {
@@ -2412,7 +2546,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_system_boot, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_boot_post_uri);
+    costean_register_uri(server, &system_boot_post_uri, TAG);
 
     /* URI handler for fetching system asic values */
     httpd_uri_t system_asic_get_uri = {
@@ -2421,7 +2555,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_asic, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_asic_get_uri);
+    costean_register_uri(server, &system_asic_get_uri, TAG);
 
     /* URI handler for fetching system statistic values */
     httpd_uri_t system_statistics_get_uri = {
@@ -2430,7 +2564,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_statistics, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_statistics_get_uri);
+    costean_register_uri(server, &system_statistics_get_uri, TAG);
 
     httpd_uri_t scoreboard_get_uri = {
         .uri = "/api/system/scoreboard",
@@ -2438,7 +2572,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_scoreboard,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &scoreboard_get_uri);
+    costean_register_uri(server, &scoreboard_get_uri, TAG);
 
     /* URI handler for WiFi scan */
     httpd_uri_t wifi_scan_get_uri = {
@@ -2447,7 +2581,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_wifi_scan,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &wifi_scan_get_uri);
+    costean_register_uri(server, &wifi_scan_get_uri, TAG);
 
     /* URI handler for fetching system logs */
     httpd_uri_t system_logs_get_uri = {
@@ -2456,7 +2590,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_logs,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_logs_get_uri);
+    costean_register_uri(server, &system_logs_get_uri, TAG);
 
     httpd_uri_t system_coredump_get_uri = {
         .uri = "/api/system/coredump",
@@ -2464,21 +2598,21 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_coredump,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_coredump_get_uri);
+    costean_register_uri(server, &system_coredump_get_uri, TAG);
 
     httpd_uri_t system_identify_uri = {
         .uri = "/api/system/identify", .method = HTTP_POST, 
         .handler = POST_identify, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_identify_uri);
+    costean_register_uri(server, &system_identify_uri, TAG);
 
     httpd_uri_t system_restart_uri = {
         .uri = "/api/system/restart", .method = HTTP_POST, 
         .handler = POST_restart, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_restart_uri);
+    costean_register_uri(server, &system_restart_uri, TAG);
 
     httpd_uri_t system_mining_pause_uri = {
         .uri = "/api/system/pause",
@@ -2486,7 +2620,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_mining_pause,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_mining_pause_uri);
+    costean_register_uri(server, &system_mining_pause_uri, TAG);
 
     httpd_uri_t system_mining_resume_uri = {
         .uri = "/api/system/resume",
@@ -2494,7 +2628,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_mining_resume,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_mining_resume_uri);
+    costean_register_uri(server, &system_mining_resume_uri, TAG);
 
     httpd_uri_t system_dismiss_block_found_uri = {
         .uri = "/api/system/blockFound/dismiss",
@@ -2502,7 +2636,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_dismiss_block_found, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &system_dismiss_block_found_uri);
+    costean_register_uri(server, &system_dismiss_block_found_uri, TAG);
 
     httpd_uri_t system_discord_test_uri = {
         .uri = "/api/system/discord/test",
@@ -2510,7 +2644,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_discord_test,
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &system_discord_test_uri);
+    costean_register_uri(server, &system_discord_test_uri, TAG);
 
     httpd_uri_t costean_get_uri = {
         .uri = "/api/costean*",
@@ -2518,7 +2652,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_costean,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &costean_get_uri);
+    costean_register_uri(server, &costean_get_uri, TAG);
 
 #ifdef CONFIG_COSTEAN_BOARD_MM40T
     httpd_uri_t costean_shutdown_uri = {
@@ -2527,7 +2661,21 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_costean_shutdown,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &costean_shutdown_uri);
+    costean_register_uri(server, &costean_shutdown_uri, TAG);
+    httpd_uri_t costean_dietemp_cap_uri = {
+        .uri = "/api/costean/mm40t/die-temp/capture",
+        .method = HTTP_POST,
+        .handler = POST_mm40t_die_temp_capture,
+        .user_ctx = rest_context
+    };
+    costean_register_uri(server, &costean_dietemp_cap_uri, TAG);
+    httpd_uri_t costean_chips_post_uri = {
+        .uri = "/api/costean/mm40t/chips",
+        .method = HTTP_POST,
+        .handler = POST_mm40t_chips,
+        .user_ctx = rest_context
+    };
+    costean_register_uri(server, &costean_chips_post_uri, TAG);
 #endif
 
     httpd_uri_t costean_patch_uri = {
@@ -2536,7 +2684,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = PATCH_costean,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &costean_patch_uri);
+    costean_register_uri(server, &costean_patch_uri, TAG);
 
     httpd_uri_t update_system_settings_uri = {
         .uri = "/api/system", 
@@ -2544,7 +2692,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = PATCH_update_settings, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &update_system_settings_uri);
+    costean_register_uri(server, &update_system_settings_uri, TAG);
 
     httpd_uri_t system_pool_put_uri = {
         .uri = "/api/system/pools/*",
@@ -2552,7 +2700,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = PUT_system_pool,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_pool_put_uri);
+    costean_register_uri(server, &system_pool_put_uri, TAG);
 
     httpd_uri_t system_pool_delete_uri = {
         .uri = "/api/system/pools/*",
@@ -2560,7 +2708,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = DELETE_system_pool,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_pool_delete_uri);
+    costean_register_uri(server, &system_pool_delete_uri, TAG);
 
     httpd_uri_t update_post_ota_firmware = {
         .uri = "/api/system/OTA", 
@@ -2568,7 +2716,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_OTA_update, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &update_post_ota_firmware);
+    costean_register_uri(server, &update_post_ota_firmware, TAG);
 
     httpd_uri_t update_post_ota_www = {
         .uri = "/api/system/OTAWWW", 
@@ -2576,7 +2724,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_WWW_update, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &update_post_ota_www);
+    costean_register_uri(server, &update_post_ota_www, TAG);
 
     httpd_uri_t ws = {
         .uri = "/api/ws", 
@@ -2587,7 +2735,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .ws_pre_handshake_cb = websocket_pre_handshake,
         .ws_post_handshake_cb = websocket_post_handshake
     };
-    httpd_register_uri_handler(server, &ws);
+    costean_register_uri(server, &ws, TAG);
 
     httpd_uri_t ws_live = {
         .uri = "/api/ws/live", 
@@ -2598,7 +2746,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .ws_pre_handshake_cb = websocket_pre_handshake,
         .ws_post_handshake_cb = websocket_post_handshake
     };
-    httpd_register_uri_handler(server, &ws_live);
+    costean_register_uri(server, &ws_live, TAG);
 
     httpd_uri_t api_common_uri = {
         .uri = "/api/*",
@@ -2606,7 +2754,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = rest_api_common_handler,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &api_common_uri);
+    costean_register_uri(server, &api_common_uri, TAG);
     /* URI handler for getting web server files */
     bool use_custom = nvs_config_get_bool(NVS_CONFIG_USE_CUSTOM_WWW) && GLOBAL_STATE->filesystem_is_available;
     httpd_uri_t common_get_uri = {
@@ -2615,9 +2763,12 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = use_custom ? rest_common_get_handler_spiffs : rest_common_get_handler_embedded, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &common_get_uri);
+    costean_register_uri(server, &common_get_uri, TAG);
 
-    httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
+    esp_err_t err_handler_result = httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
+    if (err_handler_result != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register HTTP 404 handler: %s", esp_err_to_name(err_handler_result));
+    }
 
     // Start websocket log handler thread
     TaskHandle_t ws_log_task_handle = NULL;

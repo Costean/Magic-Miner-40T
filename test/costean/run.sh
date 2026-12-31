@@ -30,7 +30,9 @@ g++ -std=c++17 $F -I$ROOT/main/mm40t $T/test_mm40t_failover.cpp -o $W/t_failover
 g++ -std=c++17 $F -I$ROOT/main $T/test_mm40t_handoff.cpp -o $W/t_handoff40t
 g++ -std=c++17 $F -I$ROOT/main/mm40t $T/test_mm40t_sched_profile.cpp $S/scheduler.cpp $S/tuning.cpp $W/mm40t_core.o -o $W/t_schedprof40t -lm
 gcc -std=c11 $F -I$ROOT/main/mm40t $T/test_mm40t_lcdnet.c $W/mm40t_core.o $W/mm40t_lcd_text.o -o $W/t_lcdnet -lm
-for t in t_handoff40t t_schedprof40t t_failover40t t_standby40t t_screen40t t_lcdnet t_stockpool t_split_core t_split_sv2 t_mm40t t_tlserr t_reqtiming t_split t_sched t_tune t_search t_602 t_oled t_guard; do $W/$t || rc=1; done
+gcc -std=c11 $F -I$ROOT/main/mm40t $T/test_mm40t_die_temp.c $ROOT/main/mm40t/mm40t_die_temp_core.c -o $W/t_dietemp40t -lm
+gcc -std=c11 $F -I$ROOT/main/mm40t $T/test_mm40t_chips.c $ROOT/main/mm40t/mm40t_chips_core.c -o $W/t_chips40t -lm
+for t in t_chips40t t_dietemp40t t_handoff40t t_schedprof40t t_failover40t t_standby40t t_screen40t t_lcdnet t_stockpool t_split_core t_split_sv2 t_mm40t t_tlserr t_reqtiming t_split t_sched t_tune t_search t_602 t_oled t_guard; do $W/$t || rc=1; done
 # OTA upload checks, also against the last build outputs when they exist
 B=$ROOT/build; FAC=$(ls $ROOT/../out-c*/esp-miner-factory-60[12]-*.bin 2>/dev/null | tail -n 1)
 $W/t_ota $B/esp-miner.bin $B/www.bin "${FAC:-/nonexistent}" || rc=1
@@ -38,6 +40,7 @@ python3 $T/check_oled_polarity.py || rc=1
 python3 $T/check_psram_flash.py || rc=1
 python3 $T/check_split_init.py || rc=1
 python3 $T/check_mm40t_routes.py || rc=1
+python3 $T/check_mm40t_http_handlers.py || rc=1
 python3 $T/check_mm40t_stockpool.py || rc=1
 python3 $T/check_mm40t_wifi.py || rc=1
 python3 $T/check_mm40t_sdio.py || rc=1

@@ -9,6 +9,7 @@
 #include "mm40t_core.h"
 #include "mm40t_power.h"
 #include "mm40t_lcd.h"
+#include "mm40t_die_temp.h"
 #include "costean/costean_core.h"
 
 static const char *TAG = "mm40t_api";
@@ -184,6 +185,7 @@ cJSON *mm40t_status_json(GlobalState *gs)
     cJSON_AddBoolToObject(pb, "bus1Emc2103", pr->bus1_emc2103);
     cJSON_AddBoolToObject(pb, "bus1Tmp1075", pr->bus1_tmp1075a || pr->bus1_tmp1075b);
     cJSON_AddBoolToObject(pb, "bus1Psu", pr->bus1_psu);
+    cJSON_AddItemToObject(r, "dieTemp", mm40t_die_temp_status_json(gs));
     return r;
 }
 
@@ -223,6 +225,16 @@ const char *mm40t_patch(GlobalState *gs, const cJSON *o)
         if ((it = cJSON_GetObjectItem(o, "lcdWake"))) {   /* 40t.2: light a timed-out screen and restart the timeout */
         if (!cJSON_IsBool(it)) return "lcdWake must be true/false";
         if (cJSON_IsTrue(it)) mm40t_lcd_wake();
+    }
+
+    if ((it = cJSON_GetObjectItem(o, "dieTempSafetyUse"))) {
+        if (cJSON_IsTrue(it)) {
+            return "Per-chip die temperature is display-only in 40t.7 and cannot drive thermal safety";
+        }
+    }
+    if ((it = cJSON_GetObjectItem(o, "dieTempEnabled"))) {
+        if (!cJSON_IsBool(it)) return "dieTempEnabled must be a boolean";
+        mm40t_die_temp_set_enabled(cJSON_IsTrue(it));
     }
 
     if ((it = cJSON_GetObjectItem(o, "lcdTestBlock"))) {   /* shows the BLOCK FOUND screen for N seconds (5..120) with a TEST footer */

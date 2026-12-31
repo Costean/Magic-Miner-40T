@@ -1,5 +1,27 @@
 # Changelog: Costean OS for the Magic Miner 40T (HQ01)
 
+### 1.0.0-40t.11 (2026-12-31)
+- **Dashboard fix:** in 40t.10 the HTTP server ran out of URI handler slots (32 handlers registered, limit 30), so the last handlers, including the web pages, were not registered and the dashboard pages did not load. `max_uri_handlers` raised from 30 to 48. Every URI handler registration now checks its result and logs a failure. A host guard test fails if fewer than 6 slots are free.
+- Mining, per-chip tuning and saved settings are unchanged from 40t.10.
+
+### 1.0.0-40t.10 (2026-12-31)
+- **Per-chip BM1370 frequency tuning** (`GET` / `POST /api/costean/mm40t/chips`): one chip at a time, in 6.25 MHz steps. Each chip is kept between global - 150 MHz and global + 25 MHz, no higher than 525 MHz unless the global frequency is higher, and never below 200 MHz.
+- **Rolling per-chip stats**: 1-minute and 10-minute HW error rates, hashrate, hash share and valid nonce share per chip.
+- **Suggest** (user-triggered only): slows the chip with the most errors (10-minute error 2% or more) by 6.25 MHz, runs a 60-second trial, keeps the change only if the error rate drops (by at least 0.5 points, or by at least 15% relative and 0.25 points), otherwise puts it back. Up to 10 chips or 15 minutes. Never runs automatically.
+- **Saved offsets and safety fallback**: per-chip offsets are saved in NVS and applied again after 15 s of stable hashing on boot. If more than 2 abnormal restarts happen before the offsets have run stably for 5 minutes, the miner boots with the offsets switched off and shows this in the API and UI. Reset All or a chip change switches them back on.
+- **Web UI**: Per-Chip Frequency Tuning panel on the Hashboard page with colour-coded 1m/10m errors, hash share, -/+/reset per chip, Reset All, Suggest progress, and a note that all chips share one voltage.
+- **Die-temperature background polling off by default** and not shown in the web UI. The diagnostic capture API stays available for testing.
+
+### 1.0.0-40t.9 (2026-12-31, diagnostic build, not released)
+- Die-temperature capture variants for testing the phase-B readout, plus extra ADC control readback. Display/diagnostic only.
+
+### 1.0.0-40t.8 (2026-12-31, diagnostic build, not released)
+- Die-temperature diagnostic capture with selectable phase-B variants and ADC control readback. Display/diagnostic only.
+
+### 1.0.0-40t.7 (2026-12-30, not released)
+- Experimental per-chip BM1370 die temperature readout (display-only), with a diagnostic capture API. Testing on the 40T showed the phase-B part of the readout is not reliable, so background polling is off by default from 40t.10.
+- Credits: BM1370 on-chip ADC register sequence and formula documented by [GPTechinno/bm13xx-rs](https://github.com/GPTechinno/bm13xx-rs) (`bm1370` crate, GPL-3.0-or-later).
+
 ### 1.0.0-40t.6 (2026-12-27)
 - **More forgiving pool handoff (V1 & V2):** Replaced the 3-attempt quick failure limit with a progressive backoff policy (`stratum_handoff.h`): 5 attempts (2, 4, 6, 8, 10 s backoff) for a never-connected pool, and 8 attempts (2, 3, 5, 5, 8, 10, 12, 15 s backoff, ~60 s wait + connect timeouts) after a previously healthy session drops, so a pool handoff (for example at the end of a hashrate rental) or brief pool restart rides through without dropping to fallback or NO POOL while genuine outages still fail over in ~1–1.5 min.
 - **Multi-packet V1 recovery probe fix:** `probe_pool_v1()` now accumulates split TCP/TLS packets and multiple JSON-RPC lines up to a 6 s deadline (1.5 s read slices), requiring `"method":"mining.notify"` (ignoring the `["mining.notify", sub_id]` tuple inside `mining.subscribe` replies) and failing fast on authorize rejection. Miners in fallback or `COORD_STATE_PAUSED` (NO POOL) now reliably detect when the primary pool returns.

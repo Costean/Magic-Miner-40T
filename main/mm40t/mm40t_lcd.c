@@ -24,6 +24,7 @@
 #include "connect.h"
 #include "mm40t_core.h"
 #include "mm40t_power.h"
+#include "mm40t_die_temp.h"
 #include "mm40t_lcd_pages.h"
 #include "pool_split.h"
 #include "esp_app_desc.h"
@@ -206,6 +207,9 @@ static void refresh_cb(lv_timer_t *t)
         }
     }
     const mm40t_safety_t *sf = mm40t_safety_state();
+    float die_max_c = 0.0f;
+    int die_max_chip = 0;
+    mm40t_die_temp_lcd_max(&die_max_c, &die_max_chip);
     mm40t_lcd_view_t v = {
         .hashrate_ghs = gs->SYSTEM_MODULE.current_hashrate,
         .expected_ghs = gs->POWER_MANAGEMENT_MODULE.expected_hashrate,
@@ -240,6 +244,8 @@ static void refresh_cb(lv_timer_t *t)
         .sd_phase = mm40t_shutdown_phase(),
         .sd_cool_s = mm40t_shutdown_cool_s(),
         .sd_rail_mv = mm40t_shutdown_rail_mv(),
+        .die_max_c = die_max_c,
+        .die_max_chip = (uint8_t)(die_max_chip > 0 ? die_max_chip : 0),
         .resume_min = -1,
     };
     {   /* 40t.3 scheduled standby screen */
